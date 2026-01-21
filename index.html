@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>경주 GO</title>
+
+  <!-- 외부 CSS -->
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+
+<body>
+
+<header>
+  <div id="brand">🧭 경주 GO</div>
+
+  <div id="tabs">
+  <span onclick="showMap()">🗺 지도</span>
+  <span onclick="showPay()">💰 황남Pay</span>
+</div>
+
+  <div id="points">💰 500 P</div>
+</header>
+
+<!-- 메인 화면 -->
+<div id="main">
+  <div id="map"></div>
+
+  <div id="side-panel">
+    <h3>🎯 미션</h3>
+
+  <!-- 미션 요약 -->
+  <div id="mission-summary"></div>
+
+  <!-- 미션 목록 -->
+  <div id="mission-list"></div>
+</div>
+
+  <div id="bottom-panel">
+  <h3>🔍 관광지 검색</h3>
+
+  <input
+    type="text"
+    id="search-input"
+    placeholder="관광지 이름을 입력하세요"
+    oninput="searchSpot()"
+  >
+
+  <div id="search-result"></div>
+</div>
+</div>
+
+<!-- 페이 탭 -->
+<div id="pay-tab">
+  <h2>💰 황남Pay</h2>
+
+  <p>
+    미션을 완료하면<br>
+    <b>황남Pay 포인트</b>를 받을 수 있어요.
+  </p>
+
+<img src="qrcode.png" alt="황남Pay QR 코드" style="width:250px; margin:20px 0;">
+
+  <p>
+    현재 포인트는<br>
+    경주 지역 가맹점에서<br>
+    결제에 사용할 수 있어요.
+  </p>
+
+  <button onclick="openQR()" style="padding:10px 16px; font-size:16px;">
+    결제수단 관리
+  </button>
+</div>
+
+<!-- 결제 버튼 -->
+<div class="pay-btn" onclick="openQR()">💰</div>
+
+<!-- QR 전체화면 -->
+<div id="qr" onclick="closeQR()">
+  <h2>황남페이 결제</h2>
+  <p>200P 이상 사용 가능</p>
+  <img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=HwangnamPay">
+  <p>(터치 시 닫기)</p>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+/* ================= 공통 상태 ================= */
+let point = 500;
+const pointBox = document.getElementById("points");
+
+/* 관광지 데이터 */
+const spots = [
+  {name:"대릉원", lat:35.8346, lng:129.2105, traffic:"green"},
+  {name:"동궁과 월지", lat:35.8347, lng:129.2269, traffic:"yellow"},
+  {name:"첨성대", lat:35.8340, lng:129.2190, traffic:"green"},
+  {name:"황리단길", lat:35.8383, lng:129.2138, traffic:"red"},
+  {name:"불국사", lat:35.7900, lng:129.3320, traffic:"green"},
+  {name:"교촌마을", lat:35.8316, lng:129.2098, traffic:"yellow"}
+];
+
+/* 미션 = 여유한 곳 */
+const missions = spots
+  .filter(s => s.traffic === "green")
+  .map(s => ({...s, done:false}));
+
+/* ================= 지도 ================= */
+const map = L.map("map", {
+  maxBounds: [[35.70,129.10],[35.95,129.35]],
+  minZoom: 13,
+  maxZoom: 17
+}).setView([35.8345,129.2180], 14);
+
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png")
+  .addTo(map);
+
+/* 마커 표시 */
+spots.forEach(s => {
+  // 혼잡도
+  const trafficIcon = L.divIcon({
+    html: `<div class="traffic ${s.traffic}">
+      ${s.traffic==="green"?"여유":s.traffic==="yellow"?"보통":"혼잡"}
+    </div>`
+  });
+  L.marker([s.lat, s.lng], {icon: trafficIcon}).addTo(map);
+
+  // 엽전 (여유만)
+  if (s.traffic === "green") {
+    const coinIcon = L.divIcon({
+      html: `<div class="coin">🪙</div>`
+    });
+    L.marker([s.lat+0.001, s.lng+0.001], {icon: coinIcon}).addTo(map);
+  }
+});
+
+/* ================= 미션 UI ================= */
+function renderMissions(){
+ const summary = document.getElementById("mission-summary");
+  const list = document.getElementById("mission-list");
+
+  const doneCnt = missions.filter(m => m.done).length;
+
+  summary.innerText =
+    `전체 ${missions.length}개 · 완료 ${doneCnt}개 · 남은 ${missions.length - doneCnt}개`;
+
+  list.innerHTML = "";
+
+  missions.forEach(m => {
+    const div = document.createElement("div");
+    div.className = "mission" + (m.done ? " done" : "");
+
+div.onclick = () => {
+  // 황남Pay 화면에 있을 때만 지도 화면으로 전환
+  if (document.getElementById("pay-tab").style.display === "block") {
+    showMap();
+  }
+
+  // 지도 위치 이동
+  map.setView([m.lat, m.lng], 16);
+};
+
+    div.innerHTML = `
+      <div class="mission-title">${m.name}</div>
+      <div class="mission-status">
+        ${m.done ? "✅ 완료" : "📍 도착 시 자동 완료"}
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+renderMissions();
+
+/* 거리 계산 */
+function dist(a,b,c,d){
+  const R = 6371000;
+  const dLat = (c-a)*Math.PI/180;
+  const dLon = (d-b)*Math.PI/180;
+  const x = Math.sin(dLat/2)**2 +
+    Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*
+    Math.sin(dLon/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+/* GPS 미션 자동 완료 */
+navigator.geolocation.watchPosition(p=>{
+  const {latitude, longitude} = p.coords;
+  missions.forEach(m=>{
+    if(!m.done && dist(latitude,longitude,m.lat,m.lng)<50){
+      m.done = true;
+      point += 100;
+      pointBox.innerText = `💰 ${point} P`;
+      alert(`${m.name} 미션 완료! +100P`);
+      renderMissions();
+    }
+  });
+});
+
+/* ================= 탭 전환 ================= */
+function showMap(){
+  document.getElementById("pay-tab").style.display = "none";
+  document.getElementById("main").style.display = "grid";
+  setTimeout(() => map.invalidateSize(), 0);
+}
+
+function showPay(){
+  document.getElementById("main").style.display = "none";
+  document.getElementById("pay-tab").style.display = "block";
+}
+
+/* ================= 결제 ================= */
+function openQR(){
+  if(point < 200){
+    alert("200P 이상 필요");
+    return;
+  }
+  document.getElementById("qr").style.display = "block";
+}
+
+function closeQR(){
+  document.getElementById("qr").style.display = "none";
+}
+
+
+
+function searchSpot() {
+  const input = document.getElementById("search-input").value.toLowerCase();
+  const resultBox = document.getElementById("search-result");
+
+  resultBox.innerHTML = "";
+
+  if (input.trim() === "") return;
+
+  const filtered = spots.filter(s =>
+    s.name.toLowerCase().includes(input)
+  );
+
+  filtered.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "search-item";
+    div.innerText = s.name;
+    div.onclick = () => {
+      showMap();
+      map.setView([s.lat, s.lng], 16);
+    };
+    resultBox.appendChild(div);
+  });
+
+  if (filtered.length === 0) {
+    resultBox.innerHTML = "<p>검색 결과가 없습니다.</p>";
+  }
+}
+
+</script>
+
+</body>
+</html>
